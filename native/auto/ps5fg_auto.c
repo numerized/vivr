@@ -344,6 +344,7 @@ static void nap(unsigned s) {
 }
 
 #include "../one/sensors.inc" /* the stats overlay's readings (shared with the one payload, ps5fg.c) */
+#include "quest_relay.inc"
 #include "wheel_usb.inc" /* a Logitech wheel's centring spring over USB through usbfs, as OmniPad-PS5 talks to USB pads */
 
 /* the readings, once a second while the overlay is on and the game runs */
@@ -380,6 +381,11 @@ int main(void) {
     {
         pthread_t th;
         if (pthread_create(&th, NULL, wheel_usb_thread, NULL) == 0) /* the wheel's spring over USB (wheel_usb.inc) */
+            pthread_detach(th);
+    }
+    {
+        pthread_t th;
+        if (pthread_create(&th, NULL, quest_relay_thread, NULL) == 0)
             pthread_detach(th);
     }
     logf_("resident (payload %zu bytes embedded)\n", (size_t)(g_payload_end - g_payload));

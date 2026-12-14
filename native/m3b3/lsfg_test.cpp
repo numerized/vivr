@@ -2329,7 +2329,10 @@ extern "C" __attribute__((visibility("default"))) int module_start(long argc, co
 #endif
         startup_stamp("generators' pipelines");
 #if G6_VR
-        vr_stereo_init(device, allocator); /* step 2's eye pairs (vr.inc), from mvfg's images */
+        if (quest_wanted())
+            flog(QUEST_LOG, "quest: head tracking only at this launch, the eye pass is not set up\n");
+        else
+            vr_stereo_init(device, allocator);
         {
             size_t a_size = 0, a_used = 0, a_live = 0, a_peak = 0;
             unsigned long long a_allocs = 0, a_full = 0;

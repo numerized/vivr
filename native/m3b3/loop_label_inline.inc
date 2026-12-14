@@ -471,6 +471,7 @@ static inline void blk_stage(blk_kind) {}
 #include "hotas.inc" /* the flight stick (libScePad's special port): before vr.inc, which asks it for aircraft */
 #include "wheel.inc" /* a steering wheel on the same port (hotas.inc's reader hands it each read) */
 #if G6_VR
+#include "quest.inc"
 #include "vr.inc" /* the picture in the PSVR2 headset (VR-DESIGN.md), switched live by /data/vivr/ps5-fg-vr */
 #include "sense.inc" /* PS VR2 Sense controllers: M0 diagnostics, off unless /data/vivr/ps5-fg-sense */
 #endif

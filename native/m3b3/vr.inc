@@ -860,6 +860,18 @@ static void vr_face_track(float head, float zone, float *win)
  * in, pose at +0x60 / +0x70); false when it has none */
 static bool vr_head_pose(uint64_t time_us, vr_pose *out)
 {
+    if (g_quest_on)
+    {
+        quest_head h;
+        if (!quest_head_now(&h))
+        {
+            g_vr_pose_fails++;
+            return false;
+        }
+        memcpy(out->pos, h.pos, sizeof(out->pos));
+        memcpy(out->quat, h.quat, sizeof(out->quat));
+        return true;
+    }
     struct /* 0x20 or 0x30 bytes, or GetResult answers 0x8a740006 (console 2026-12-01: 0x18 did) */
     {
         uint32_t size;
@@ -1467,6 +1479,11 @@ static inline bool vr_active(void)
     return g_vr_mode_on && g_vr_output && g_vr_eye && g_vr_land && g_fg_on;
 }
 
+static inline bool vr_head_live(void)
+{
+    return g_quest_on || vr_active();
+}
+
 /* ---- step 3: the game camera follows the head (VR-DESIGN.md §6) ----
  * native/one puts a jump into GTA's camera-to-viewport function (0xa776f0) at VR_VA_CAM_SITE, where the function's
  * stack copy of the camera frame (rbp - 0xe80: rows right, forward, up, then the position; world Z up, console
@@ -1739,7 +1756,7 @@ static void vr_6dof_publish(float *frame, vr_pose head); /* below, with VR_6DOF_
 static void vr_6dof_publish_rows(float *frame, const float *rows, vr_pose head);
 extern "C" __attribute__((used)) void vr_aim_hook(void)
 {
-    if (!g_vr_head_on || !g_vr_aim_on || !vr_active())
+    if (!g_vr_head_on || !g_vr_aim_on || !vr_head_live())
         return;
     if (g_vr_aim_mode == VR_AIM_LATE)
     { /* SMOOTH: nothing turned here; the position moves in the head's axes - the frame's rows turned by the last late
@@ -1828,7 +1845,7 @@ extern "C" __attribute__((used)) void vr_look_hook(float *helper)
     static bool s_seeded = false;
     static uint32_t s_time = 0;
     static float s_last[2], s_d[2];
-    if (!g_vr_head_on || !vr_active())
+    if (!g_vr_head_on || !vr_head_live())
     {
         s_seeded = false;
         g_vr_look_yaw = 0.0f;
@@ -2778,7 +2795,7 @@ static void vr_ph_measure(float fz)
  * from the frame the publisher's hook turned: then tagged with the pose used there */
 extern "C" __attribute__((used)) void vr_cam_hook(uint8_t *frame)
 {
-    if (!g_vr_head_on || !vr_active() || g_vr_paused) /* paused: the menu's background stays still (record_begin) */
+    if (!g_vr_head_on || !vr_head_live() || g_vr_paused)
         return;
     g_vr_cam_calls++;
     { /* a snap went into this game frame's look input (vr_snap_step): every camera of the frame is marked a cut, the
@@ -5381,7 +5398,7 @@ static void vr_fp_tick(uint64_t now)
     static uint64_t done = 0, seen = 0, since = 0;
     static int tries = 0;
     static bool said_patch = false;
-    if (!g_vr_fp_start || !vr_active() || g_vr_paused)
+    if (!g_vr_fp_start || !vr_head_live() || g_vr_paused)
     {
         since = 0;
         return;
@@ -5982,19 +5999,46 @@ static void *vr_thread(void *arg)
         {
             const bool flag = vr_poll_flag();
             const bool hmd = vr_hmd_present();
+            const bool quest = flag && !hmd && quest_wanted();
+            if (quest && !g_quest_on)
+                g_quest_on = quest_open();
+            else if (!quest && g_quest_on)
+                g_quest_on = false;
             static bool s_waiting = false;
-            if (flag && !hmd && !s_waiting)
+            if (flag && !hmd && !quest && !s_waiting)
                 flog(VR_LOG, "VR: waiting for the PS VR2 (none on USB): frame generation on the TV meanwhile, the headset "
                              "libraries stay unloaded\n");
-            s_waiting = flag && !hmd;
+            s_waiting = flag && !hmd && !quest;
             want = flag && hmd;
             g_fg_vr_wants = want;
-            vr_head_arm(want);
+            vr_head_arm(want || g_quest_on);
             vr_say_poll();
             vr_hdr_hint();
-            if (want)
+            if (want || g_quest_on)
                 vr_fp_tick(now);
             next_poll = now + NS_TO_TSC(500000000ull);
+        }
+        if (g_quest_on)
+        {
+            quest_poll();
+            if (g_quest_recenter)
+            {
+                g_quest_recenter = false;
+                g_vr_head_recenter = true;
+            }
+            if (g_vr_head_on && !g_vr_head_direct)
+                vr_head_publish();
+            if (tsc() >= next_log)
+            {
+                flog(QUEST_LOG, "quest: %llu head packets, %llu dropped, head tracking %s, camera calls %llu, look input "
+                     "calls %llu\n",
+                     (unsigned long long)g_quest_packets, (unsigned long long)g_quest_dropped,
+                     g_vr_head_on ? "on" : "off", (unsigned long long)g_vr_cam_calls,
+                     (unsigned long long)g_vr_look_calls);
+                next_log = tsc() + NS_TO_TSC(10000000000ull);
+            }
+            usleep(4000);
+            continue;
         }
         if (!want || g_vr_state == VR_FAILED)
         {

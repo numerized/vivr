@@ -143,6 +143,7 @@ cp "$M3/menu.inc" /tmp/menu.inc           # the in-game menu (included by the in
 cp "$M3/fmradio.inc" /tmp/fmradio.inc     # the FM radio mod's overlay and pad (included by menu.inc)
 cp "$M3/hotas.inc" /tmp/hotas.inc         # the flight-stick probe (included by the inline loop, before menu.inc)
 cp "$M3/wheel.inc" /tmp/wheel.inc         # a steering wheel on the flight stick's port (after hotas.inc)
+cp "$M3/quest.inc" /tmp/quest.inc
 cp "$M3/sense.inc" /tmp/sense.inc         # PS VR2 Sense controllers: M0 diagnostics (after vr.inc)
 cp "$M3/menu_draw.h" /tmp/menu_draw.h     # its look + compositing (no console code; menu_preview.py runs it on a PC)
 cp "$M3/menu_font.h" /tmp/menu_font.h     # its text (gen_menu_font.py from DejaVu Sans)
