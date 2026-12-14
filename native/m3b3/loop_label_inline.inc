@@ -473,6 +473,7 @@ static inline void blk_stage(blk_kind) {}
 #if G6_VR
 #include "quest.inc"
 #include "vr.inc" /* the picture in the PSVR2 headset (VR-DESIGN.md), switched live by /data/vivr/ps5-fg-vr */
+#include "questsbs.inc"
 #include "sense.inc" /* PS VR2 Sense controllers: M0 diagnostics, off unless /data/vivr/ps5-fg-sense */
 #endif
 #include "padhook.inc" /* remote camera control for unattended testing (/data/vivr/ps5-fg-pad.txt) */
@@ -1303,7 +1304,33 @@ static void present_now(const present_job &j)
     /* in VR mode the block's frames go to the headset only, in vr_plan_block's order (vr_enqueue_block): the TV keeps
      * the game's own flips (the real frame, below) */
     const bool to_headset = j.stereo && g_vr_mode_on;
-    if (to_headset)
+    const bool to_quest = j.stereo && g_quest_stereo && !to_headset;
+    const void *real_src = j.real;
+    bool real_gpu = j.real_gpu;
+    if (to_quest)
+    {
+        const uint32_t pairs = j.vr_n - (j.vr_real_last ? 1u : 0u);
+        for (uint32_t i = 0; i < pairs; i++)
+        {
+            const uint32_t b = take_buffer(h);
+            g_submitted++;
+            if (show(h, b, quest_sbs_image(j.target, i), true, (int32_t)j.f.mode, (int64_t)j.f.arg, 2, nullptr))
+            {
+                g_submit_ok++;
+                g_qsbs_shown++;
+                shown++;
+            }
+            else
+                g_last_rc = -1;
+        }
+        if (j.vr_real_last && j.real)
+        {
+            real_src = quest_sbs_image(j.target, pairs);
+            real_gpu = true;
+            g_qsbs_shown++;
+        }
+    }
+    else if (to_headset)
     {
         vr_enqueue_block(j.vr_first, j.vr_n);
         shown = j.vr_n - (j.vr_real_last ? 1u : 0u);
@@ -1341,7 +1368,7 @@ static void present_now(const present_job &j)
     {
         const uint32_t b = take_buffer(h);
         int32_t rc = 0;
-        (void)show(h, b, j.real, j.real_gpu, (int32_t)j.f.mode, (int64_t)j.f.arg, 30, &rc);
+        (void)show(h, b, real_src, real_gpu, (int32_t)j.f.mode, (int64_t)j.f.arg, 30, &rc);
 #if G6_VR
         if (rc == 0 && !to_headset)
             vr_shown((int32_t)b);
@@ -1856,6 +1883,7 @@ static void worker_frame(const label_slot &f, uint64_t seq, bool first)
                     fr = vr_record_pair(cmd, target, 0, plan.t[i]);
                 else
                     continue;
+                quest_sbs_record(cmd, fr, target, vr_n);
                 if (vr_n++ == 0)
                     vr_first = fr;
             }

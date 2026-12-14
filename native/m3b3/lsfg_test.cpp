@@ -2330,9 +2330,16 @@ extern "C" __attribute__((visibility("default"))) int module_start(long argc, co
         startup_stamp("generators' pipelines");
 #if G6_VR
         if (quest_wanted())
-            flog(QUEST_LOG, "quest: head tracking only at this launch, the eye pass is not set up\n");
-        else
-            vr_stereo_init(device, allocator);
+        {
+            g_vr_fov[0] = g_vr_fov[1] = QUEST_TAN_HALF_WIDTH;
+            g_vr_fov[2] = g_vr_fov[3] = QUEST_TAN_HALF_HEIGHT;
+            flog(QUEST_LOG, "quest: each eye is drawn %.0f degrees wide and %.0f tall\n",
+                 (double)(2.0f * atanf(QUEST_TAN_HALF_WIDTH) * 57.29578f),
+                 (double)(2.0f * atanf(QUEST_TAN_HALF_HEIGHT) * 57.29578f));
+        }
+        vr_stereo_init(device, allocator);
+        if (quest_wanted())
+            quest_sbs_init(device, allocator);
         {
             size_t a_size = 0, a_used = 0, a_live = 0, a_peak = 0;
             unsigned long long a_allocs = 0, a_full = 0;
