@@ -316,8 +316,10 @@ static int gp_vr_launch(int pid) {
     char where[24] = "";
     const int hmd = on && gp_psvr2(where, sizeof(where));
     g_gp_vr_app = on ? gp_vr_app(pid) : -1; /* also for a headset plugged in mid-game (vr_hmd_note) */
-    kind = hmd && g_gp_vr_app != 0;
-    const char *why = kind  ? "the PS VR2 is connected and VR is on"
+    const int quest = on && !hmd && stat(VIVR_DIR "ps5-fg-quest", &st) == 0;
+    kind = quest || (hmd && g_gp_vr_app != 0);
+    const char *why = quest ? "the Quest switch is on (" VIVR_DIR "ps5-fg-quest), no PS VR2 needed"
+                      : kind  ? "the PS VR2 is connected and VR is on"
                       : hmd ? "the game is not marked as a PS VR2 app (send vr-enable.elf once)"
                       : on  ? "VR is on, but no PS VR2 is connected"
                             : "VR is off (" VIVR_DIR "ps5-fg-vr-off)";

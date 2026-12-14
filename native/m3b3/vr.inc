@@ -766,6 +766,7 @@ static void vr_ui_search_poll(void)
     }
 }
 static uint8_t *g_vr_eye = nullptr;            /* the buffer's mapping = its GPU address */
+static VkBuffer g_vr_eye_buffer = VK_NULL_HANDLE;
 static VkBuffer g_vr_land = VK_NULL_HANDLE;    /* phase 0's marks, one uint per window cell of each eye */
 static VkImageView g_vr_dmap = VK_NULL_HANDLE; /* phase 0's disparity per depth texel, read by phase 1 */
 static float *g_vr_warp_tab = nullptr; /* Hmd2's tables: left across, left down, right across, right down, VR_WARP_TAB
@@ -1447,6 +1448,7 @@ static void vr_stereo_init(VkDevice device, VmaAllocator allocator)
     if (ok)
     {
         g_vr_eye = (uint8_t *)mapped;
+        g_vr_eye_buffer = eye;
         g_vr_say = (uint32_t *)((uint8_t *)mapped + say_off);
         g_vr_panel = (uint32_t *)((uint8_t *)mapped + panel_off);
         g_vr_hands = (uint32_t *)((uint8_t *)mapped + hands_off);
@@ -1476,7 +1478,7 @@ static uint64_t g_vr_plan_resets = 0, g_vr_plan_skips = 0, g_vr_plan_locked = 0,
 
 static inline bool vr_active(void)
 {
-    return g_vr_mode_on && g_vr_output && g_vr_eye && g_vr_land && g_fg_on;
+    return (g_quest_stereo || (g_vr_mode_on && g_vr_output)) && g_vr_eye && g_vr_land && g_fg_on;
 }
 
 static inline bool vr_head_live(void)
@@ -2911,6 +2913,8 @@ extern "C" __attribute__((used)) void vr_cam_hook(uint8_t *frame)
                      phone ? "the phone: the head's move in the camera function (ps5-fg-vr-6dof-phone)"
                            : "at the publisher again");
         }
+        if (g_quest_stereo && fv >= QUEST_FOV_KEEP_BELOW && want < g_quest_fov)
+            want = g_quest_fov;
         if (fv > 1.0f && fv < want)
         {
             fv = want;
@@ -5454,6 +5458,8 @@ static void vr_fp_tick(uint64_t now)
  * VR menu on the TV) */
 static bool vr_hmd_present(void)
 {
+    if (quest_wanted())
+        return true;
     char h[4];
     return !(sw_text(VIVR_DIR "ps5-fg-vr-hmd", h, sizeof(h)) > 0 && h[0] == '0');
 }
@@ -5998,19 +6004,33 @@ static void *vr_thread(void *arg)
         if (now >= next_poll)
         {
             const bool flag = vr_poll_flag();
-            const bool hmd = vr_hmd_present();
-            const bool quest = flag && !hmd && quest_wanted();
+            const bool quest = flag && quest_wanted();
+            const bool hmd = vr_hmd_present() && !quest;
             if (quest && !g_quest_on)
                 g_quest_on = quest_open();
             else if (!quest && g_quest_on)
                 g_quest_on = false;
+            g_quest_fov = vr_read_number(QUEST_FOV_FLAG, QUEST_FOV_DEFAULT, 54.0f, 110.0f);
+            const bool stereo = g_quest_on && g_qsbs_ready && g_vr_eye && !sw_on(QUEST_FLAT_FLAG);
+            if (stereo != g_quest_stereo)
+            {
+                if (stereo)
+                {
+                    g_vr_hz = QUEST_HZ;
+                    g_vr_10bit = false;
+                    g_vr_game_period = 0;
+                }
+                g_quest_stereo = stereo;
+                flog(QUEST_LOG, "quest: the picture is now %s\n",
+                     stereo ? "both eyes side by side (left half, right half)" : "flat");
+            }
             static bool s_waiting = false;
             if (flag && !hmd && !quest && !s_waiting)
                 flog(VR_LOG, "VR: waiting for the PS VR2 (none on USB): frame generation on the TV meanwhile, the headset "
                              "libraries stay unloaded\n");
             s_waiting = flag && !hmd && !quest;
             want = flag && hmd;
-            g_fg_vr_wants = want;
+            g_fg_vr_wants = want || g_quest_stereo;
             vr_head_arm(want || g_quest_on);
             vr_say_poll();
             vr_hdr_hint();
@@ -6031,10 +6051,12 @@ static void *vr_thread(void *arg)
             if (tsc() >= next_log)
             {
                 flog(QUEST_LOG, "quest: %llu head packets, %llu dropped, head tracking %s, camera calls %llu, look input "
-                     "calls %llu\n",
+                     "calls %llu, eye pairs drawn %llu, shown %llu, blocks with 1/2/3 pairs %llu/%llu/%llu\n",
                      (unsigned long long)g_quest_packets, (unsigned long long)g_quest_dropped,
                      g_vr_head_on ? "on" : "off", (unsigned long long)g_vr_cam_calls,
-                     (unsigned long long)g_vr_look_calls);
+                     (unsigned long long)g_vr_look_calls, (unsigned long long)g_qsbs_recorded,
+                     (unsigned long long)g_qsbs_shown, (unsigned long long)g_vr_plan_n[1],
+                     (unsigned long long)g_vr_plan_n[2], (unsigned long long)g_vr_plan_n[3]);
                 next_log = tsc() + NS_TO_TSC(10000000000ull);
             }
             usleep(4000);

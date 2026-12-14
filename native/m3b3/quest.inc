@@ -5,10 +5,17 @@ extern "C" uint64_t sceKernelGetProcessTime(void);
 
 #define QUEST_FLAG VIVR_DIR "ps5-fg-quest"
 #define QUEST_LOG VIVR_DIR "ps5-quest.txt"
+#define QUEST_FLAT_FLAG VIVR_DIR "ps5-fg-quest-flat"
+#define QUEST_HZ 60u
+#define QUEST_FOV_FLAG VIVR_DIR "ps5-fg-quest-fov"
+#define QUEST_FOV_DEFAULT 96.0f
+#define QUEST_FOV_KEEP_BELOW 30.0f
 #define QUEST_RELAY_PORT 47293
 #define QUEST_HELLO_US 500000ull
 #define QUEST_STALE_US 500000ull
 #define QUEST_FLAG_RECENTER 1u
+#define QUEST_TAN_HALF_WIDTH 1.0f
+#define QUEST_TAN_HALF_HEIGHT 1.125f
 
 struct quest_packet
 {
@@ -34,6 +41,10 @@ static uint32_t g_quest_sequence = 0;
 static uint64_t g_quest_packets = 0, g_quest_dropped = 0, g_quest_last_us = 0;
 static volatile bool g_quest_recenter = false;
 static volatile bool g_quest_on = false;
+static volatile bool g_quest_stereo = false;
+static volatile float g_quest_fov = QUEST_FOV_DEFAULT;
+static bool g_qsbs_ready = false;
+static uint64_t g_qsbs_recorded = 0, g_qsbs_shown = 0;
 
 static bool quest_wanted(void)
 {
